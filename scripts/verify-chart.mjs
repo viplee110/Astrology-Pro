@@ -4,7 +4,7 @@ import { minAngle, toUtcParts } from "../src/astro/format.js";
 import { createQuickInterpretation } from "../src/astro/interpretations.js";
 import { offsetForLocalTime } from "../src/astro/timezone.js";
 import { SwissChartEngine } from "../src/astro/swissEngine.js";
-import { createAiPrompt, createMarkdown } from "../src/export/markdown.js";
+import { createAiPrompt, createMarkdown, createPlainText } from "../src/export/markdown.js";
 
 const SAMPLE_INPUT = {
   profileName: "验证样例",
@@ -19,7 +19,7 @@ const SAMPLE_INPUT = {
   coordinatePrecision: "城市级",
   houseSystem: "P",
   zodiacMode: "tropical",
-  notes: "",
+  notes: "档案中的个人解读",
 };
 
 const SAMPLE_TARGET = {
@@ -180,13 +180,36 @@ function verifyHouseSystems() {
 function verifyExports(workbook) {
   const markdown = createMarkdown(workbook, "full");
   const guideMarkdown = createMarkdown(workbook, "guide");
-  const prompt = createAiPrompt(workbook, "natal");
+  const guide = createQuickInterpretation(workbook.natal);
+  const cards = [...guide.corePlacements, ...guide.angles, ...guide.topAspects, ...guide.houseFocus, ...guide.patternInsights];
+  const insights = [...guide.overview, ...cards.map((card) => card.text), guide.disclaimer];
+  const assertDataOnly = (text) => {
+    assert.doesNotMatch(text, /快速星象解释|核心落点|四轴提示|重点相位|档案中的个人解读|标签：verify/);
+    assert.ok(insights.every((line) => !text.includes(line)), "data must not contain interpretations");
+  };
   assert.ok(markdown.includes("## 出生资料"), "markdown should include birth data");
-  assert.ok(markdown.includes("## 核心落点"), "full markdown should include quick interpretation");
-  assert.ok(guideMarkdown.includes("快速星象解释"), "guide markdown should include quick interpretation title");
-  assert.ok(markdown.includes("## 行星落点"), "markdown should include planet table");
-  assert.ok(prompt.includes("不要编造资料里没有的星体位置"), "AI prompt should constrain hallucination");
-  assert.ok(prompt.includes("以下是结构化星盘资料"), "AI prompt should include chart data marker");
+  for (const title of ["行星落点", "行星与四轴/虚点相位", "行星之间相位", "统计与格局", "古典占星", "预测盘", "长期结构元数据", "关系盘"]) {
+    assert.ok(markdown.includes(`## ${title}`), `missing full chart section: ${title}`);
+  }
+  assert.ok(guideMarkdown.startsWith("# 快速星象解释"));
+  assert.ok(insights.every((line) => guideMarkdown.includes(line)));
+  assert.doesNotMatch(guideMarkdown, /出生资料|档案名|1995-08-12|经纬度|计算设置|行星落点|验证样例|档案中的个人解读|°|\|/);
+  assertDataOnly(guide.overviewData);
+  for (const card of cards) {
+    assert.ok(card.data && !/undefined|NaN/.test(card.data), card.title);
+    assertDataOnly(card.data);
+  }
+  for (const mode of ["full", "natal", "predictive", "longTerm", "relationship", "classical"]) {
+    assertDataOnly(createMarkdown(workbook, mode));
+    assertDataOnly(createPlainText(workbook, mode));
+  }
+  for (const mode of ["natal", "predictive", "relationship", "classical"]) {
+    const prompt = createAiPrompt(workbook, mode);
+    assert.ok(prompt.includes("不要编造资料里没有的星体位置"), "AI prompt should constrain hallucination");
+    assert.ok(prompt.includes("以下是结构化星盘资料"), "AI prompt should include chart data marker");
+    assert.ok(prompt.trimEnd().endsWith(createMarkdown(workbook, mode).trimEnd()));
+    assertDataOnly(prompt);
+  }
 }
 
 function verifyQuickInterpretation(chart) {

@@ -203,7 +203,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent-strong); 
 .reading-header h3 { font-size: 17px; line-height: 1.3; margin: 2px 0 4px; }
 .reading-header p, .reading-text, .reading-related-item p { color: #45556d; font-size: 12px; line-height: 1.55; margin: 0; }
 .reading-kicker { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
-.reading-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.reading-actions, .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reading-actions { justify-content: flex-end; }
+.reading-actions button, .guide-actions button { white-space: nowrap; }
+[data-copy-insight="explanation"] { color: var(--accent); border-color: #b5d5ce; }
 .reading-text { color: #243246; font-size: 13px; }
 .reading-facts { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .reading-facts span {
@@ -300,6 +303,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent-strong); 
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 8px;
+  display: flex;
+  flex-direction: column;
   padding: 12px;
 }
 
@@ -317,9 +322,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent-strong); 
   margin: 7px 0 0;
 }
 
-.guide-card-wide { grid-column: 1 / -1; }
+.guide-actions { margin-top: auto; padding-top: 10px; }
+.guide-card .insight-detail, .reading-related-item .insight-detail { color: var(--muted); }
 
-.toast { position: fixed; right: 18px; bottom: 18px; border-radius: 6px; background: var(--ink); color: #fff; padding: 10px 14px; box-shadow: var(--shadow); z-index: 100; }
+@media (min-width: 861px) {
+  .data-panel:has(.guide-grid) { max-height: max(420px, 48vh); }
+}
+
+.toast { pointer-events: none; position: fixed; right: 18px; bottom: 18px; border-radius: 6px; background: var(--ink); color: #fff; padding: 10px 14px; box-shadow: var(--shadow); z-index: 100; }
 
 .mobile-action-bar { display: none; }
 
@@ -364,9 +374,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent-strong); 
   .app-shell { grid-template-columns: 1fr; padding: 10px; }
   .chart-panel, .markdown-panel { min-height: auto; }
   .result-head { align-items: stretch; flex-direction: column; gap: 10px; }
-  .result-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-  .result-actions .ghost-button { min-width: 0; padding: 0 8px; }
-  .form-grid, .mini-grid, .summary-grid, .button-row, .export-row, .details-block .export-row, .toggle-grid, .copy-row, .ai-copy-row, .guide-grid { grid-template-columns: 1fr; }
+  .result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .result-actions .ghost-button { min-width: 0; padding: 0 8px; min-height: 40px; }
+  .form-grid, .mini-grid, .summary-grid, .button-row, .export-row, .details-block .export-row, .toggle-grid, .guide-grid { grid-template-columns: 1fr; }
+  .copy-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .copy-row button { min-height: 40px; padding: 0 4px; font-size: 14px; }
   .wheel-frame { min-height: 360px; }
   .chart-svg { max-height: 460px; }
   .reading-panel { gap: 10px; padding: 12px; }
@@ -381,7 +393,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent-strong); 
     z-index: 88;
   }
   .reading-header { align-items: stretch; flex-direction: column; }
-  .reading-actions { display: grid; grid-template-columns: 1fr 0.7fr; }
+  .reading-actions { justify-content: flex-start; gap: 6px; }
+  .reading-actions button, .guide-actions button { min-height: 38px; padding: 0 8px; }
+  .reading-header .reading-actions button, .guide-actions button { flex: 1; }
+  .reading-header .reading-actions [data-close-reading] { flex: 0 1 auto; }
   .reading-related-item { grid-template-columns: 1fr; }
   .reading-action { justify-self: start; }
   .zodiac-label { font-size: 23px; stroke-width: 4.5; }
@@ -399,13 +414,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent-strong); 
     box-shadow: 0 -10px 24px rgba(23, 32, 51, 0.08);
     display: grid;
     gap: 8px;
-    grid-template-columns: 1fr 1fr 0.8fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.7fr);
     left: 0;
     padding: 10px;
     position: fixed;
     right: 0;
     z-index: 90;
   }
-  .mobile-action-bar button { min-height: 44px; padding: 0 8px; }
+  .mobile-action-bar button { font-size: 14px; min-height: 44px; padding: 0 2px; }
   .site-footer { padding: 0 10px 18px; }
 }

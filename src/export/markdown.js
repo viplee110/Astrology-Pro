@@ -4,10 +4,10 @@ import { quickInterpretationMarkdown } from "../astro/interpretations.js";
 export function createMarkdown(workbook, mode = "full", customTemplate = "") {
   const chart = workbook.natal || workbook;
   if (mode === "custom" && customTemplate.trim()) return renderCustomTemplate(customTemplate, workbook);
+  if (mode === "guide") return quickInterpretationMarkdown(chart);
 
   const sections = {
     natal: natalSection(chart),
-    guide: quickInterpretationMarkdown(chart),
     tables: tablesSection(chart),
     rulers: rulersSection(chart),
     stats: statsSection(chart),
@@ -17,13 +17,12 @@ export function createMarkdown(workbook, mode = "full", customTemplate = "") {
     relationship: workbook.relationship ? relationshipSection(workbook.relationship) : "",
   };
 
-  const selected = mode === "natal" ? ["natal", "guide", "tables", "rulers", "stats"]
-    : mode === "guide" ? ["natal", "guide"]
-      : mode === "predictive" ? ["natal", "predictive", "longTerm"]
+  const selected = mode === "natal" ? ["natal", "tables", "rulers", "stats"]
+    : mode === "predictive" ? ["natal", "predictive", "longTerm"]
       : mode === "relationship" ? ["natal", "relationship"]
         : mode === "classical" ? ["natal", "classical"]
           : mode === "longTerm" ? ["natal", "longTerm"]
-            : ["natal", "guide", "tables", "rulers", "stats", "classical", "predictive", "longTerm", "relationship"];
+            : Object.keys(sections);
 
   return `${selected.map((key) => sections[key]).filter(Boolean).join("\n\n")}\n`;
 }
@@ -128,7 +127,6 @@ function natalSection(chart) {
     "## 出生资料",
     "",
     `- 档案名：${chart.input.profileName || ""}`,
-    `- 标签：${chart.input.tags || ""}`,
     `- 出生时间：${chart.input.birthDate} ${chart.input.birthTime} UTC${formatTimezone(chart.input.timezone)}`,
     `- 出生地：${chart.input.locationName || ""}`,
     `- 坐标精度：${chart.input.coordinatePrecision || "未标注"}`,
@@ -150,7 +148,6 @@ function natalSection(chart) {
     `- 太阳：${core.sun?.formatted ?? ""}，第 ${core.sun?.house ?? ""} 宫`,
     `- 月亮：${core.moon?.formatted ?? ""}，第 ${core.moon?.house ?? ""} 宫`,
     `- 上升：${core.asc?.formatted ?? ""}`,
-    chart.input.notes?.trim() ? `\n## 备注\n\n${chart.input.notes.trim()}` : "",
   ].filter(Boolean).join("\n");
 }
 

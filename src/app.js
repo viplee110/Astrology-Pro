@@ -10,9 +10,10 @@ import { formatDecimal, formatDms } from "./astro/format.js";
 import {
   createAngleInsight,
   createAspectInsight,
+  createHouseInsight,
   createPlacementInsight,
   createQuickInterpretation,
-  houseMeaning,
+  insightExplanation,
 } from "./astro/interpretations.js";
 import { findPlaceByName, loadPlaces, placeMatches, timeZoneIdForPlace } from "./astro/places.js";
 import { offsetForLocalTime } from "./astro/timezone.js";
@@ -55,7 +56,6 @@ let currentNatalSignature = "";
 let loadedShareHash = "";
 let currentReadingSelection = null;
 let readingWasManuallySelected = false;
-let currentReadingText = "";
 
 init();
 
@@ -141,7 +141,6 @@ function renderEmptyState() {
   currentMarkdown = "";
   currentReadingSelection = null;
   readingWasManuallySelected = false;
-  currentReadingText = "";
   currentNatalSignature = "";
 }
 
@@ -159,8 +158,7 @@ els.copyButton.addEventListener("click", async () => {
     toast("请先计算星盘");
     return;
   }
-  await navigator.clipboard.writeText(currentMarkdown);
-  toast("已复制当前文字版");
+  await copyText(els.markdown.value, "已复制当前文字版");
 });
 
 document.querySelectorAll("[data-copy-mode]").forEach((button) => {
@@ -228,6 +226,10 @@ document.querySelectorAll("[data-quick-action]").forEach((button) => {
       await copyMarkdownMode("guide", "已复制解释");
       return;
     }
+    if (action === "copy-full") {
+      await copyMarkdownMode("full", "已复制完整星盘数据");
+      return;
+    }
     if (action === "share-link") {
       await copyShareLink();
       return;
@@ -247,8 +249,7 @@ async function copyMarkdownMode(mode, message) {
     toast("请先计算星盘");
     return;
   }
-  await navigator.clipboard.writeText(createMarkdown(currentWorkbook, mode, els.customTemplate.value));
-  toast(message);
+  await copyText(createMarkdown(currentWorkbook, mode, els.customTemplate.value), message);
 }
 
 async function copyAiPromptMode(mode, message) {
@@ -256,8 +257,7 @@ async function copyAiPromptMode(mode, message) {
     toast("请先计算星盘");
     return;
   }
-  await navigator.clipboard.writeText(createAiPrompt(currentWorkbook, mode));
-  toast(message);
+  await copyText(createAiPrompt(currentWorkbook, mode), message);
 }
 
 async function copyShareLink() {
@@ -265,8 +265,17 @@ async function copyShareLink() {
     toast("请先计算星盘");
     return;
   }
-  await navigator.clipboard.writeText(createShareUrl());
-  toast("已复制分享链接");
+  await copyText(createShareUrl(), "已复制分享链接");
+}
+
+async function copyText(text, message) {
+  if (!text.trim()) return toast("没有可复制的内容");
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(message);
+  } catch {
+    toast("复制失败，请检查浏览器的剪贴板权限");
+  }
 }
 
 async function calculateAndRender(scope = "all") {
@@ -629,16 +638,18 @@ function setupReadingMode() {
     event.preventDefault();
     activateReadingFromWheel(target);
   });
-  els.readingPanel.addEventListener("click", async (event) => {
+  for (const panel of [els.readingPanel, els.dataPanel]) {
+    panel.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-copy-insight]");
+      if (!button) return;
+      const message = button.dataset.copyInsight === "data" ? "已复制该项数据" : "已复制该项解释";
+      copyText(button.dataset.content, message);
+    });
+  }
+  els.readingPanel.addEventListener("click", (event) => {
     if (event.target.closest("[data-close-reading]")) {
       els.readingPanel.hidden = true;
       clearReadingSelectionHighlight();
-      return;
-    }
-    if (event.target.closest("[data-copy-reading]")) {
-      if (!currentReadingText) return;
-      await navigator.clipboard.writeText(currentReadingText);
-      toast("已复制阅读卡");
       return;
     }
     const button = event.target.closest("[data-reading-body], [data-reading-aspect-a], [data-reading-house], [data-reading-angle], [data-reading-point]");
@@ -683,18 +694,12 @@ function enhanceWheelReadingTargets() {
 
 function renderReadingPanel() {
   const chart = currentWorkbook?.natal;
-  if (!chart || !currentReadingSelection) {
-    els.readingPanel.hidden = true;
-    currentReadingText = "";
-    return;
-  }
-  const reading = createReadingCard(chart, currentReadingSelection);
+  const reading = chart && currentReadingSelection && createReadingCard(chart, currentReadingSelection);
   if (!reading) {
     els.readingPanel.hidden = true;
-    currentReadingText = "";
+    els.readingPanel.replaceChildren();
     return;
   }
-  currentReadingText = readingText(reading);
   els.readingPanel.hidden = false;
   els.readingPanel.classList.toggle("manual-selection", readingWasManuallySelected);
   els.readingPanel.innerHTML = `
@@ -702,10 +707,10 @@ function renderReadingPanel() {
       <div>
         <span class="reading-kicker">${escapeHtml(reading.kicker)}</span>
         <h3>${escapeHtml(reading.title)}</h3>
-        <p>${escapeHtml(reading.meta)}</p>
+        <p>${escapeHtml(reading.detail)}</p>
       </div>
       <div class="reading-actions">
-        <button type="button" class="ghost-button small-button" data-copy-reading>复制此解释</button>
+        ${insightCopyButtons(reading)}
         <button type="button" class="ghost-button small-button" data-close-reading>关闭</button>
       </div>
     </div>
@@ -719,6 +724,7 @@ function renderReadingPanel() {
       ${readingShortcutButton("第 1 宫", { type: "house", house: 1 })}
     </div>
   `;
+  els.readingPanel.scrollTop = 0;
   highlightReadingSelection();
 }
 
@@ -734,15 +740,13 @@ function createReadingCard(chart, selection) {
 function bodyReading(chart, key) {
   const body = chart.bodies.find((item) => item.key === key);
   if (!body) return null;
-  const insight = createPlacementInsight(body);
   const relatedAspects = chart.aspects
     .filter((aspect) => aspect.keyA === body.key || aspect.keyB === body.key)
     .slice(0, 5);
   return {
     kicker: "行星落点",
-    title: insight.title,
-    meta: `${body.formatted} / 第 ${body.house} 宫${body.retrograde ? " / 逆行" : ""}`,
-    text: insight.text,
+    ...createPlacementInsight(body),
+    detail: `${body.formatted} / 第 ${body.house} 宫${body.retrograde ? " / 逆行" : ""}`,
     facts: compactFacts([
       ["星座", body.sign.zh],
       ["宫位", `第 ${body.house} 宫`],
@@ -750,29 +754,21 @@ function bodyReading(chart, key) {
       ["速度", Number.isFinite(Number(body.speed)) ? Number(body.speed).toFixed(5) : ""],
     ]),
     relatedTitle: "相关相位",
-    related: relatedAspects.map((aspect) => {
-      const otherKey = aspect.keyA === body.key ? aspect.keyB : aspect.keyA;
-      const other = chart.bodies.find((item) => item.key === otherKey);
-      return {
-        title: `${aspect.planetA} ${aspect.aspect} ${aspect.planetB}`,
-        text: `${createAspectInsight(aspect).text}${other ? ` 也可以继续查看${other.name}的落点。` : ""}`,
-        action: { type: "aspect", keyA: aspect.keyA, keyB: aspect.keyB, label: "查看相位" },
-      };
-    }),
+    related: relatedAspects.map((aspect) => ({
+      ...createAspectInsight(aspect, chart.bodies),
+      action: { type: "aspect", keyA: aspect.keyA, keyB: aspect.keyB, label: "查看相位" },
+    })),
   };
 }
 
 function aspectReading(chart, keyA, keyB) {
   const aspect = findAspect(chart, keyA, keyB);
   if (!aspect) return null;
-  const insight = createAspectInsight(aspect);
   const bodyA = chart.bodies.find((body) => body.key === aspect.keyA);
   const bodyB = chart.bodies.find((body) => body.key === aspect.keyB);
   return {
     kicker: "相位解读",
-    title: insight.title,
-    meta: `容许度 ${aspect.orbText} / ${aspect.applying ? "入相" : "出相"}`,
-    text: insight.text,
+    ...createAspectInsight(aspect, chart.bodies),
     facts: compactFacts([
       [aspect.planetA, bodyA ? `${bodyA.formatted} / 第 ${bodyA.house} 宫` : ""],
       [aspect.planetB, bodyB ? `${bodyB.formatted} / 第 ${bodyB.house} 宫` : ""],
@@ -780,11 +776,23 @@ function aspectReading(chart, keyA, keyB) {
       ["容许度", aspect.orbText],
     ]),
     relatedTitle: "继续拆解",
-    related: [bodyA, bodyB].filter(Boolean).map((body) => ({
-      title: `${body.name}落点`,
-      text: `${body.formatted} / 第 ${body.house} 宫。点开可以单独看这颗星体如何表达。`,
-      action: { type: "body", key: body.key, label: `查看${body.name}` },
-    })),
+    related: [bodyA, bodyB].filter(Boolean).map(relatedBody),
+  };
+}
+
+function relatedBody(body) {
+  return {
+    ...createPlacementInsight(body),
+    action: { type: "body", key: body.key, label: `查看${body.name}` },
+  };
+}
+
+function relatedHouse(chart, number) {
+  const house = chart.houses.find((item) => item.number === number);
+  if (!house) return null;
+  return {
+    ...createHouseInsight(house, chart.bodies.filter((body) => body.house === number)),
+    action: { type: "house", house: number, label: `查看第 ${number} 宫` },
   };
 }
 
@@ -793,45 +801,35 @@ function houseReading(chart, houseNumber) {
   const house = chart.houses.find((item) => Number(item.number) === number);
   if (!house) return null;
   const bodies = chart.bodies.filter((body) => Number(body.house) === number);
-  const meaning = houseMeaning(number);
   return {
     kicker: "宫位主题",
-    title: `第 ${number} 宫：${house.formatted}`,
-    meta: `宫头 ${house.formatted} / 黄经 ${formatDms(house.longitude)}`,
-    text: `第 ${number} 宫关注${stripEnd(meaning || "对应生活领域")}。${bodies.length ? `这里有${bodies.map((body) => body.name).join("、")}，说明这些经验会更容易通过第 ${number} 宫主题表现出来。` : "这里没有当前显示的星体，不代表主题不存在，而是需要看宫主星和相关相位。"}`,
+    ...createHouseInsight(house, bodies),
+    detail: `宫头 ${house.formatted} / 黄经 ${formatDms(house.longitude)}`,
     facts: compactFacts([
       ["宫头", house.formatted],
       ["黄经", formatDms(house.longitude)],
       ["落入星体", bodies.map((body) => body.name).join("、")],
     ]),
     relatedTitle: "宫内星体",
-    related: bodies.map((body) => ({
-      title: `${body.name}在第 ${number} 宫`,
-      text: createPlacementInsight(body).text,
-      action: { type: "body", key: body.key, label: `查看${body.name}` },
-    })),
+    related: bodies.map(relatedBody),
   };
 }
 
 function angleReading(chart, key) {
   const angle = chart.angles.find((item) => item.key === key);
   if (!angle) return null;
-  const insight = createAngleInsight(angle);
+  const sun = chart.bodies.find((body) => body.key === "sun");
+  const houseNumber = { ASC: 1, MC: 10, DSC: 7, IC: 4 }[key];
   return {
     kicker: "四轴提示",
-    title: insight.title,
-    meta: `${angle.key} / ${angle.formatted}`,
-    text: insight.text,
+    ...createAngleInsight(angle),
     facts: compactFacts([
       ["星座", angle.sign?.zh || ""],
       ["位置", angle.formatted],
       ["黄经", formatDms(angle.longitude)],
     ]),
     relatedTitle: "相关入口",
-    related: [
-      { title: "看第 1 宫", text: "上升和第 1 宫一起描述外在呈现、身体感和进入世界的方式。", action: { type: "house", house: 1, label: "查看第 1 宫" } },
-      { title: "看太阳", text: "太阳能补充说明核心意志和自我认同。", action: { type: "body", key: "sun", label: "查看太阳" } },
-    ],
+    related: [relatedHouse(chart, houseNumber), sun && relatedBody(sun)].filter(Boolean),
   };
 }
 
@@ -840,16 +838,17 @@ function pointReading(chart, key) {
   if (!point) return null;
   return {
     kicker: "虚点 / 阿拉伯点",
-    title: `${point.name}：${point.formatted}`,
-    meta: `${point.category || "point"}${point.house ? ` / 第 ${point.house} 宫` : ""}`,
-    text: `${point.name}位于${point.formatted}${point.house ? `，落在第 ${point.house} 宫` : ""}。这类点位更适合作为补充线索，建议结合宫位、宫主星和触发相位一起看。${point.formula ? ` 当前公式：${point.formula}。` : ""}`,
+    title: `${point.name}在${point.sign.zh}${point.house ? `第 ${point.house} 宫` : ""}`,
+    detail: `${point.category} / ${point.formatted}`,
+    data: [`${point.name}：${point.formatted}`, point.house && `第 ${point.house} 宫`, `黄经 ${formatDms(point.longitude)}`, point.formula].filter(Boolean).join(" / "),
+    text: "这类点位更适合作为补充线索，建议结合宫位、宫主星和触发相位一起看。",
     facts: compactFacts([
       ["位置", point.formatted],
       ["宫位", point.house ? `第 ${point.house} 宫` : ""],
       ["公式", point.formula || ""],
     ]),
     relatedTitle: "相关入口",
-    related: point.house ? [{ title: `第 ${point.house} 宫`, text: "查看这个点位所在宫位的生活主题。", action: { type: "house", house: point.house, label: `查看第 ${point.house} 宫` } }] : [],
+    related: [relatedHouse(chart, point.house)].filter(Boolean),
   };
 }
 
@@ -858,9 +857,10 @@ function readingRelatedItem(item) {
     <article class="reading-related-item">
       <div>
         <strong>${escapeHtml(item.title)}</strong>
+        ${item.detail ? `<p class="insight-detail">${escapeHtml(item.detail)}</p>` : ""}
         <p>${escapeHtml(item.text)}</p>
       </div>
-      ${item.action ? readingActionButton(item.action) : ""}
+      <div class="reading-actions">${insightCopyButtons(item)}${readingActionButton(item.action)}</div>
     </article>
   `;
 }
@@ -940,27 +940,16 @@ function clearWheelTooltipState() {
   });
 }
 
-function readingText(reading) {
-  const facts = reading.facts.map(([label, value]) => `- ${label}：${value}`);
-  const related = reading.related.map((item) => `- ${item.title}：${item.text}`);
-  return [
-    `# ${reading.title}`,
-    reading.meta,
-    "",
-    reading.text,
-    facts.length ? "\n## 关键资料" : "",
-    ...facts,
-    related.length ? "\n## 相关线索" : "",
-    ...related,
-  ].filter(Boolean).join("\n");
+function insightCopyButtons(item) {
+  const title = escapeHtml(item.title);
+  return `
+    <button type="button" class="small-button" data-copy-insight="data" data-content="${escapeHtml(item.data)}" aria-label="复制数据，${title}">复制数据</button>
+    <button type="button" class="ghost-button small-button" data-copy-insight="explanation" data-content="${escapeHtml(insightExplanation(item))}" aria-label="复制解释，${title}">复制解释</button>
+  `;
 }
 
 function compactFacts(items) {
   return items.filter(([, value]) => String(value || "").trim());
-}
-
-function stripEnd(value) {
-  return String(value || "").replace(/[。；;.\s]+$/u, "");
 }
 
 function updateMarkdown() {
@@ -1017,17 +1006,18 @@ function renderDataPanel() {
   }
   if (currentTab === "guide") {
     const guide = createQuickInterpretation(chart);
+    const overview = { title: "总览", text: guide.overview.join("\n"), data: guide.overviewData };
     els.dataPanel.innerHTML = [
-      `<div class="guide-grid"><article class="guide-card guide-card-wide"><strong>总览</strong>${guide.overview.map((item) => `<p>${escapeHtml(item)}</p>`).join("")}</article></div>`,
+      `<div class="guide-grid">${guideCard(overview)}</div>`,
       `<h3 class="subhead">核心落点</h3>`,
-      `<div class="guide-grid">${guide.corePlacements.map((item) => guideCard(item.title, item.text)).join("")}</div>`,
+      `<div class="guide-grid">${guide.corePlacements.map(guideCard).join("")}</div>`,
       `<h3 class="subhead">四轴提示</h3>`,
-      `<div class="guide-grid">${guide.angles.map((item) => guideCard(item.title, item.text)).join("")}</div>`,
+      `<div class="guide-grid">${guide.angles.map(guideCard).join("")}</div>`,
       `<h3 class="subhead">重点相位</h3>`,
-      `<div class="guide-grid">${guide.topAspects.map((item) => guideCard(item.title, item.text)).join("")}</div>`,
+      `<div class="guide-grid">${guide.topAspects.map(guideCard).join("")}</div>`,
       `<h3 class="subhead">宫位与格局</h3>`,
       guide.houseFocus.length || guide.patternInsights.length
-        ? `<div class="guide-grid">${[...guide.houseFocus, ...guide.patternInsights].map((item) => guideCard("结构提示", item)).join("")}</div>`
+        ? `<div class="guide-grid">${[...guide.houseFocus, ...guide.patternInsights].map(guideCard).join("")}</div>`
         : `<p class="muted">当前没有明显的宫位集中或主要相位格局。</p>`,
       `<p class="muted">${escapeHtml(guide.disclaimer)}</p>`,
     ].join("");
@@ -1350,8 +1340,15 @@ function table(headers, rows) {
   return `<table><thead><tr>${headers.map((item) => `<th>${escapeHtml(item)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((item) => `<td>${escapeHtml(item)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
-function guideCard(title, text) {
-  return `<article class="guide-card"><strong>${escapeHtml(title)}</strong><p>${escapeHtml(text)}</p></article>`;
+function guideCard(item) {
+  return `
+    <article class="guide-card">
+      <strong>${escapeHtml(item.title)}</strong>
+      ${item.detail ? `<p class="insight-detail">${escapeHtml(item.detail)}</p>` : ""}
+      ${item.text.split("\n").map((line) => `<p>${escapeHtml(line)}</p>`).join("")}
+      <div class="guide-actions">${insightCopyButtons(item)}</div>
+    </article>
+  `;
 }
 
 function patternEvidenceText(pattern) {
@@ -1514,8 +1511,10 @@ function toggleActions(enabled) {
 }
 
 function toast(message) {
+  document.querySelector(".toast")?.remove();
   const node = document.createElement("div");
   node.className = "toast";
+  node.setAttribute("role", "status");
   node.textContent = message;
   document.body.append(node);
   setTimeout(() => node.remove(), 1800);

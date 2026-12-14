@@ -1,3 +1,5 @@
+import { formatDms } from "./format.js";
+
 const PLANET_MEANINGS = {
   sun: "核心意志、生命力、自我认同与想要成为的样子。",
   moon: "情绪反应、安全感、习惯模式与亲密中的真实需求。",
@@ -83,23 +85,23 @@ export function createQuickInterpretation(chart) {
   const corePlacements = coreKeys
     .map((key) => chart.bodies.find((body) => body.key === key))
     .filter(Boolean)
-    .map((body) => placementInsight(body));
+    .map(createPlacementInsight);
   const angles = ["ASC", "MC", "DSC", "IC"]
     .map((key) => chart.angles.find((angle) => angle.key === key))
     .filter(Boolean)
-    .map((angle) => ({
-      title: `${angle.name}：${angle.formatted}`,
-      text: `${ANGLE_MEANINGS[angle.key] || "重要角点。"} ${signText(angle)}。`,
-    }));
+    .map(createAngleInsight);
   const topAspects = chart.aspects
     .slice(0, 8)
-    .map((aspect) => ({
-      title: `${aspect.planetA} ${aspect.aspect} ${aspect.planetB}`,
-      text: `${ASPECT_MEANINGS[aspect.aspect] || "这是一个需要结合双方星体性质理解的相位。"} 容许度 ${aspect.orbText}，${aspect.applying ? "入相，主题正在靠近或增强。" : "出相，主题更像已经形成的经验模式。"}`,
-    }));
+    .map((aspect) => createAspectInsight(aspect, chart.bodies));
 
   return {
     overview: overviewInsights(chart),
+    overviewData: [
+      ...chart.bodies.filter((body) => ["sun", "moon"].includes(body.key)).map(placementData),
+      ...angles.filter((angle) => angle.key === "ASC").map((angle) => angle.data),
+      ...["elements", "modes"].map((key) => Object.entries(chart.stats[key]).map(([name, count]) => `${name} ${count}`).join(" / ")),
+      ...(chart.stats.stelliums || []).map((item) => `${item.place}群星：${item.bodies.join("、")}`),
+    ].join("\n"),
     corePlacements,
     angles,
     topAspects,
@@ -109,26 +111,57 @@ export function createQuickInterpretation(chart) {
   };
 }
 
-export function createPlacementInsight(body) {
-  return placementInsight(body);
+function placementData(body) {
+  return [
+    `${body.name}：${body.formatted}`,
+    `第 ${body.house} 宫`,
+    `黄经 ${formatDms(body.longitude)}`,
+    body.retrograde ? "逆行" : "顺行",
+    Number.isFinite(body.speed) ? `速度 ${body.speed.toFixed(5)}°/日` : "",
+    body.dignitySummary,
+  ].filter(Boolean).join(" / ");
 }
 
-export function createAspectInsight(aspect) {
+export function createAspectInsight(aspect, bodies = []) {
+  const title = `${aspect.planetA} ${aspect.aspect} ${aspect.planetB}`;
+  const phase = aspect.applying ? "入相" : "出相";
   return {
-    title: `${aspect.planetA} ${aspect.aspect} ${aspect.planetB}`,
-    text: `${ASPECT_MEANINGS[aspect.aspect] || "这是一个需要结合双方星体性质理解的相位。"} 容许度 ${aspect.orbText}，${aspect.applying ? "入相，主题正在靠近或增强。" : "出相，主题更像已经形成的经验模式。"}`,
+    title,
+    detail: `容许度 ${aspect.orbText} / ${phase}`,
+    data: [
+      `${title}（${aspect.angle}°） / 实际夹角 ${formatDms(aspect.separation)} / 容许度 ${aspect.orbText} / ${phase}`,
+      ...bodies.filter((body) => body.key === aspect.keyA || body.key === aspect.keyB).map(placementData),
+    ].join("\n"),
+    text: `${ASPECT_MEANINGS[aspect.aspect] || "这是一个需要结合双方星体性质理解的相位。"} ${aspect.applying ? "入相，主题正在靠近或增强。" : "出相，主题更像已经形成的经验模式。"}`,
   };
 }
 
 export function createAngleInsight(angle) {
   return {
-    title: `${angle.name}：${angle.formatted}`,
-    text: `${ANGLE_MEANINGS[angle.key] || "重要角点。"} ${signText(angle)}。`,
+    key: angle.key,
+    title: `${angle.name}在${angle.sign.zh}`,
+    detail: `${angle.key} / ${angle.formatted}`,
+    data: `${angle.name} (${angle.key})：${angle.formatted} / 黄经 ${formatDms(angle.longitude)}`,
+    text: `${ANGLE_MEANINGS[angle.key] || "重要角点。"} ${signText(angle)}`,
   };
 }
 
 export function houseMeaning(houseNumber) {
   return HOUSE_MEANINGS[Number(houseNumber)] || "";
+}
+
+export function createHouseInsight(house, bodies) {
+  const title = `第 ${house.number} 宫`;
+  const names = bodies.map((body) => body.name).join("、");
+  return {
+    title,
+    data: `${title} / 宫头 ${house.formatted} / 黄经 ${formatDms(house.longitude)}\n落入星体：${names || "无已选星体"}`,
+    text: `${title}关注${houseMeaning(house.number)}${names ? `这里有${names}，说明这些经验会更容易通过${title}主题表现出来。` : "这里没有当前显示的星体，仍可结合宫主星和相关相位理解这个宫位。"}`,
+  };
+}
+
+export function insightExplanation(item) {
+  return `${item.title}：${item.text}`;
 }
 
 export function quickInterpretationMarkdown(chart) {
@@ -140,17 +173,17 @@ export function quickInterpretationMarkdown(chart) {
     ...guide.overview.map((item) => `- ${item}`),
     "",
     "## 核心落点",
-    ...guide.corePlacements.map((item) => `- ${item.title}：${item.text}`),
+    ...guide.corePlacements.map((item) => `- ${insightExplanation(item)}`),
     "",
     "## 四轴提示",
-    ...guide.angles.map((item) => `- ${item.title}：${item.text}`),
+    ...guide.angles.map((item) => `- ${insightExplanation(item)}`),
     "",
     "## 重点相位",
-    ...guide.topAspects.map((item) => `- ${item.title}：${item.text}`),
+    ...guide.topAspects.map((item) => `- ${insightExplanation(item)}`),
     "",
     "## 宫位与格局",
-    ...(guide.houseFocus.length ? guide.houseFocus.map((item) => `- ${item}`) : ["- 当前没有明显的宫位集中。"]),
-    ...(guide.patternInsights.length ? guide.patternInsights.map((item) => `- ${item}`) : ["- 当前没有检测到主要相位格局。"]),
+    ...(guide.houseFocus.length ? guide.houseFocus.map((item) => `- ${insightExplanation(item)}`) : ["- 当前没有明显的宫位集中。"]),
+    ...(guide.patternInsights.length ? guide.patternInsights.map((item) => `- ${insightExplanation(item)}`) : ["- 当前没有检测到主要相位格局。"]),
     "",
     `> ${guide.disclaimer}`,
     "",
@@ -158,10 +191,11 @@ export function quickInterpretationMarkdown(chart) {
   return blocks.join("\n");
 }
 
-function placementInsight(body) {
+export function createPlacementInsight(body) {
   const planet = PLANET_MEANINGS[body.key] || `${body.name}代表这一类生命经验。`;
   return {
     title: `${body.name}在${body.sign.zh}第 ${body.house} 宫`,
+    data: placementData(body),
     text: `${planet} ${SIGN_MEANINGS[body.sign.zh] || ""} 落在第 ${body.house} 宫，主题会集中到${HOUSE_MEANINGS[body.house] || "对应生活领域"} ${body.retrograde ? "逆行会让这个主题更偏向内在反思、反复修正或非线性发展。" : ""}`.trim(),
   };
 }
@@ -193,7 +227,11 @@ function houseFocusInsights(chart) {
     ?.filter((item) => item.type === "宫位群星")
     .map((item) => {
       const house = Number(item.place.match(/\d+/)?.[0]);
-      return `${item.place}集中：${HOUSE_MEANINGS[house] || "这个宫位的主题"} 相关经验会更容易成为人生重点。`;
+      return {
+        title: `${item.place}群星`,
+        data: `${item.place}群星：${item.bodies.join("、")}`,
+        text: `${HOUSE_MEANINGS[house] || "这个宫位的主题"} 相关经验会更容易成为人生重点。`,
+      };
     }) || [];
 }
 
@@ -207,7 +245,12 @@ function patternInsights(chart) {
       "神秘矩形": "对立关系中有可调和的结构，适合协商和整合。",
       "上帝手指": "需要细致调整，常有特殊化、非典型的发展路径。",
     }[pattern.type] || "这是一个需要结合参与星体进一步判断的格局。";
-    return `${pattern.type}：${pattern.bodies.join("、")}。${note}`;
+    const title = `${pattern.type}（${pattern.bodies.join("、")}）`;
+    return {
+      title,
+      data: [title, ...(pattern.evidence || []).map((edge) => `${edge.pointA} ${edge.aspect} ${edge.pointB} / 容许度 ${edge.orbText}`)].join("\n"),
+      text: note,
+    };
   }) || [];
 }
 
@@ -218,7 +261,7 @@ function strongest(record) {
 }
 
 function signText(point) {
-  return `${point.sign.zh}带来${SIGN_MEANINGS[point.sign.zh] || "对应星座特质"}`;
+  return `${point.sign.zh}带来${SIGN_MEANINGS[point.sign.zh] || "对应星座特质。"}`;
 }
 
 function stripEnd(value) {

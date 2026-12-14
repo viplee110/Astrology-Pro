@@ -370,6 +370,7 @@
             <span id="chart-meta" class="muted"></span>
           </div>
           <div class="result-actions" aria-label="结果快捷操作">
+            <button type="button" class="ghost-button" data-quick-action="copy-full">复制完整</button>
             <button type="button" class="ghost-button" data-quick-action="copy-guide">复制解释</button>
             <button type="button" class="ghost-button" data-quick-action="share-link">分享链接</button>
             <button type="button" class="ghost-button" data-quick-action="ai-natal">AI 本命</button>
@@ -391,16 +392,17 @@
           <div class="tool-group">
             <div class="tool-group-title">常用</div>
             <div class="copy-row">
+              <button type="button" class="ghost-button" data-copy-mode="full">复制完整</button>
               <button type="button" class="ghost-button" data-copy-mode="guide">复制解释</button>
-              <button type="button" class="ghost-button" id="share-link-button">复制分享链接</button>
               <button type="button" class="ghost-button" data-copy-mode="natal">复制本命</button>
+              <button type="button" class="ghost-button" id="share-link-button">复制分享链接</button>
             </div>
           </div>
           <p class="privacy-note">分享链接只在你主动复制时生成，会把本命资料和计算设置编码在 URL 中，不包含本地档案历史。</p>
           <div class="ai-copy-block">
             <div class="ai-copy-title">
-              <strong>AI 解读助手</strong>
-              <span>复制 Prompt 后粘贴到你信任的 AI 工具中。</span>
+              <strong>星盘专业解读</strong>
+              <span>星盘数据与 AI 提示词</span>
             </div>
             <div class="copy-row ai-copy-row">
               <button type="button" class="ghost-button" data-ai-prompt="natal">AI 本命</button>
@@ -413,7 +415,6 @@
           <details class="tool-group professional-tools">
             <summary>专业复制</summary>
             <div class="copy-row">
-              <button type="button" class="ghost-button" data-copy-mode="full">复制完整</button>
               <button type="button" class="ghost-button" data-copy-mode="predictive">复制预测</button>
               <button type="button" class="ghost-button" data-copy-mode="longTerm">复制长期</button>
               <button type="button" class="ghost-button" data-copy-mode="relationship">复制合盘</button>
@@ -423,9 +424,9 @@
           <label>
             文本模板
             <select id="text-mode">
-              <option value="full">完整专业版</option>
-              <option value="guide">快速解释版</option>
-              <option value="natal">本命盘版</option>
+              <option value="full">完整星盘数据</option>
+              <option value="guide">星象解释</option>
+              <option value="natal">本命盘数据</option>
               <option value="predictive">预测版</option>
               <option value="longTerm">长期结构版</option>
               <option value="relationship">合盘版</option>
@@ -452,6 +453,7 @@
     </footer>
     <div class="mobile-action-bar" aria-label="移动端常用操作">
       <button type="button" data-quick-action="calculate-natal">计算本命</button>
+      <button type="button" class="ghost-button" data-quick-action="copy-full">复制完整</button>
       <button type="button" class="ghost-button" data-quick-action="copy-guide">复制解释</button>
       <button type="button" class="ghost-button" data-quick-action="share-link">分享</button>
     </div>

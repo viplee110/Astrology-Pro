@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const rootUrl = process.env.SMOKE_URL || "http://localhost:4173";
@@ -41,6 +42,23 @@ const results = [];
 async function gotoReady(page, url, timeout = 60000) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout });
   await page.waitForLoadState("load", { timeout: 30000 }).catch(() => {});
+}
+
+async function copyAndRead(page, selector) {
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  await page.locator(selector).first().click();
+  await page.waitForFunction(async () => Boolean(await navigator.clipboard.readText()), null, { timeout: 5000 });
+  return (await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n");
+}
+
+async function checkCard(page, selector, expectedData, expectedExplanation) {
+  const data = await copyAndRead(page, `${selector} [data-copy-insight="data"]`);
+  const explanation = await copyAndRead(page, `${selector} [data-copy-insight="explanation"]`);
+  assert.match(data, expectedData);
+  assert.match(explanation, expectedExplanation);
+  assert.doesNotMatch(data, /核心意志|安全感|主题|建议|气质|出生资料|快速星象解释|undefined|NaN/);
+  assert.doesNotMatch(explanation, /出生资料|关键资料|相关线索|黄经|容许度|°|undefined/);
+  return { data, explanation };
 }
 
 try {
@@ -121,9 +139,11 @@ try {
       horizontalOverflow: document.body.scrollWidth > window.innerWidth + 2,
     }));
 
-    await page.click("[data-copy-reading]");
+    const header = "#reading-panel .reading-header";
+    const sun = await checkCard(page, header, /太阳：狮子座 19°06′10″ \/ 第 8 宫/, /核心意志/);
+    assert.doesNotMatch(sun.data + sun.explanation, /月亮|上升|相关相位/);
     const readingToast = await page.locator(".toast").last().textContent({ timeout: 5000 }).catch(() => "");
-    await page.waitForTimeout(1900);
+    const related = await checkCard(page, ".reading-related-item", /实际夹角.*容许度/, /入相|出相/);
 
     await page.click("#reading-panel .reading-related .reading-action");
     const aspectReading = await page.evaluate(() => ({
@@ -132,7 +152,23 @@ try {
       horizontalOverflow: document.body.scrollWidth > window.innerWidth + 2,
     }));
 
-    await page.click(".result-actions [data-quick-action='copy-guide']");
+    assert.deepEqual(await checkCard(page, header, /实际夹角.*容许度/, /入相|出相/), related);
+    await page.click(".reading-shortcuts [data-reading-angle='ASC']");
+    const asc = await checkCard(page, header, /上升 \(ASC\).*射手座 16°51′00″/, /气质/);
+    await page.click(".reading-shortcuts [data-reading-house='1']");
+    await checkCard(page, header, /第 1 宫.*宫头.*黄经/, /自我呈现/);
+    await page.click("[data-close-reading]");
+    await page.locator("[data-point='fortune']").press("Enter");
+    await checkCard(page, header, /福点.*黄经.*ASC/, /补充线索/);
+    await page.click("[data-close-reading]");
+
+    const quickActions = viewport.name === "mobile" ? ".mobile-action-bar" : ".result-actions";
+    const full = await copyAndRead(page, `${quickActions} [data-quick-action='copy-full']`);
+    assert.match(full, /## 行星落点/);
+    assert.doesNotMatch(full, /快速星象解释|核心意志|气质|四轴提示/);
+    const explanations = await copyAndRead(page, `${quickActions} [data-quick-action='copy-guide']`);
+    assert.match(explanations, /^# 快速星象解释/);
+    assert.doesNotMatch(explanations, /出生资料|计算设置|行星落点|1995-08-12|°/);
     const resultActionToast = await page.locator(".toast").last().textContent({ timeout: 5000 }).catch(() => "");
     await page.waitForTimeout(1900);
 
@@ -142,11 +178,28 @@ try {
       text: document.querySelector("#data-panel")?.innerText.slice(0, 500),
     }));
 
-    await page.click("[data-copy-mode='guide']");
+    assert.equal(await page.locator(".guide-card [data-copy-insight='data']").count(), guide.cardCount);
+    assert.equal(await page.locator(".guide-card [data-copy-insight='explanation']").count(), guide.cardCount);
+    await checkCard(page, ".guide-card", /太阳.*狮子座/, /核心三要素/);
+    assert.deepEqual(await checkCard(page, ".guide-card:has(strong:text-is('太阳在狮子座第 8 宫'))", /太阳/, /核心意志/), sun);
+    assert.deepEqual(await checkCard(page, ".guide-card:has(strong:text-is('上升在射手座'))", /上升/, /气质/), asc);
+    await checkCard(page, ".guide-card:has(p:text('容许度'))", /实际夹角/, /入相|出相/);
+    assert.equal(await copyAndRead(page, "[data-copy-mode='guide']"), explanations);
     const guideToast = await page.locator(".toast").last().textContent({ timeout: 5000 }).catch(() => "");
     await page.waitForTimeout(1900);
 
-    await page.click("[data-ai-prompt='natal']");
+    assert.equal(await page.locator(".ai-copy-title strong").textContent(), "星盘专业解读");
+    await page.selectOption("#text-mode", "guide");
+    assert.equal(await copyAndRead(page, "#copy-button"), explanations);
+    assert.equal(await copyAndRead(page, "[data-copy-mode='full']"), full);
+    const natal = await copyAndRead(page, "[data-copy-mode='natal']");
+    assert.match(natal, /## 行星落点/);
+    assert.doesNotMatch(natal, /快速星象解释|核心意志|气质/);
+    await page.selectOption("#text-mode", "full");
+    assert.equal(await copyAndRead(page, "#copy-button"), full);
+    const prompt = await copyAndRead(page, "[data-ai-prompt='natal']");
+    assert.ok(prompt.trimEnd().endsWith(natal.trimEnd()));
+    assert.doesNotMatch(prompt, /快速星象解释|核心意志|气质/);
     const toast = await page.locator(".toast").last().textContent({ timeout: 5000 }).catch(() => "");
     await page.waitForTimeout(1900);
 
@@ -217,7 +270,7 @@ const failures = results.flatMap((result) => [
   result.bodyReading?.relatedCount > 0 ? null : `${result.viewport}: body reading related items missing`,
   result.bodyReading?.selectedWheelNodes > 0 ? null : `${result.viewport}: body reading wheel selection missing`,
   result.bodyReading?.horizontalOverflow ? `${result.viewport}: body reading horizontal overflow` : null,
-  result.readingToast?.includes("阅读卡") ? null : `${result.viewport}: reading copy failed`,
+  result.readingToast?.includes("该项解释") ? null : `${result.viewport}: reading copy failed`,
   result.aspectReading?.text?.includes("相位解读") && result.aspectReading?.text?.includes("容许度") ? null : `${result.viewport}: aspect reading panel failed`,
   result.aspectReading?.selectedWheelNodes > 0 ? null : `${result.viewport}: aspect reading wheel selection missing`,
   result.aspectReading?.horizontalOverflow ? `${result.viewport}: aspect reading horizontal overflow` : null,
